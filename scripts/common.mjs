@@ -42,6 +42,7 @@ export function newAgg() {
   return {
     files: 0, bytes: 0, subagentFiles: 0,
     models: {},               // model -> { msgs, input, output, cacheRead, cacheWrite }
+    modelsPreCutoff: {},      // model -> tokens/msgs on or before stats-cache lastComputedDate
     tools: {}, skills: {}, slash: {}, mcp: {}, agentTypes: {}, langs: {},
     hours: new Array(24).fill(0), weekdays: new Array(7).fill(0),
     days: {},                 // YYYY-MM-DD -> { prompts, msgs, minutes, tokens, sessions }

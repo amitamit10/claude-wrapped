@@ -96,3 +96,11 @@ Claude Code deletes sessions older than 30 days by default. To keep a whole year
 ## License
 
 MIT. The AIS logo in `assets/` is a trademark of AI Automation Society and isn't covered by the license.
+
+### Combined agent history
+
+`node scripts/wrapped.mjs --all-agents` also scans supported local Codex, OpenCode, Hermes and Antigravity histories. This requires Python 3.10 or newer; compressed Codex logs additionally require `zstd`.
+
+Remote history is opt-in. To snapshot Hermes and OpenCode on a machine accessible over SSH, set `WRAPPED_SSH_HOST` and run with `--all-agents --refresh-vps`. By default, the remote paths are `~/.hermes` and `~/.local/share/opencode/opencode.db`; override them with `WRAPPED_HERMES_HOME` and `WRAPPED_OPENCODE_DB`. The SSH user must be able to read both databases. This copies conversation history to owner-only snapshots under `~/.cache/claude-wrapped`. Use `--cached-vps` to reuse those snapshots, or `--vps-hermes <path>` and `--vps-opencode <path>` to supply existing database snapshots. A refresh failure stops the run rather than presenting stale data as fresh.
+
+Combined coverage is partial and source counters have different meanings. The combined report does not claim actual spending or a user percentile. Cross-source duplicates and histories unavailable to the scanners can still affect the result.

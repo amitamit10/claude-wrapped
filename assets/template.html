@@ -290,6 +290,14 @@ const Music = (() => {
 const S = [];
 const add = (o) => S.push(Object.assign({ dur: 7500, energy: 2 }, o));
 const firstName = D.name && D.name !== 'You' ? D.name : null;
+const IS_MULTI = Array.isArray(D.sources) && D.sources.length > 0;
+const BRAND = D.brand || (IS_MULTI ? 'AI Agents' : 'Claude');
+const AGENT = IS_MULTI ? 'your agents' : 'Claude';
+const AGENT_CAP = IS_MULTI ? 'Your agents' : 'Claude';
+const AGENT_POS = IS_MULTI ? 'Your agents\'' : 'Claude\'s';
+document.title = `${BRAND} Wrapped`;
+const brandEl = document.getElementById('brandline');
+if (brandEl) brandEl.textContent = `${BRAND} Wrapped`;
 const topModel = (D.models || [])[0];
 const CH = D.chat || null;
 const sessWord = T.codeSessions === 0 && CH ? 'chats' : CH ? 'sessions and chats' : 'sessions';
@@ -299,23 +307,23 @@ const useMin = hours < 2, timeN = useMin ? Math.max(1, T.minutes || Math.round(h
 // 1. Cover
 add({ id: 'cover', theme: 'cream', dur: 0, energy: 0, html: () => `
   <svg class="ring" viewBox="0 0 200 200"><defs><path id="cp" d="M100,100 m-82,0 a82,82 0 1,1 164,0 a82,82 0 1,1 -164,0"/></defs>
-  <text fill="${P.cream.ac}"><textPath href="#cp">claude wrapped ${YEAR} &#183; your year with claude &#183; claude wrapped ${YEAR} &#183; your year &#183;</textPath></text></svg>
+  <text fill="${P.cream.ac}"><textPath href="#cp">${BRAND.toLowerCase()} wrapped ${YEAR} &#183; your year with ${AGENT.toLowerCase()} &#183; ${BRAND.toLowerCase()} wrapped ${YEAR} &#183; your year &#183;</textPath></text></svg>
   ${shapes([{k:'flower',x:-18,y:68,w:56,c:P.cream.ac,t:18},{k:'circle',x:72,y:3,w:32,c:'#6C4BFF',t:12}])}
   <div class="content">
     <div class="kicker a" style="--d:.1s">${firstName ? esc(firstName) + ', this is' : 'This is'}</div>
-    <div class="h1 a mt1" style="--d:.2s;font-size:19cqw">Your ${YEAR}<br>Claude<br>Wrapped</div>
-    <div class="body a mt2" style="--d:.45s;max-width:70cqw">Every session, every prompt, and every late night with Claude, wrapped into one story.</div>
+    <div class="h1 a mt1" style="--d:.2s;font-size:${IS_MULTI ? 16 : 19}cqw">Your ${YEAR}<br>${esc(BRAND)}<br>Wrapped</div>
+    <div class="body a mt2" style="--d:.45s;max-width:74cqw">${IS_MULTI ? `Your available history across ${D.sources.length} agent sources, wrapped into one story. Counts are estimates and coverage is partial.` : 'Every session, every prompt, and every late night with Claude, wrapped into one story.'}</div>
     <div class="spacer"></div>
     <div class="a" style="--d:.7s"><button class="start" id="startBtn"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>Let's go</button></div>
-    <div class="small a mt2" style="--d:.9s">Sound on for the full experience. Made from your Claude history on this computer. Nothing leaves it.</div>
+    <div class="small a mt2" style="--d:.9s">Sound on for the full experience. Made from the history you provided.</div>
   </div>` });
 
 // 2. Intro
 add({ id: 'intro', theme: 'orange', dur: 6000, energy: 1, html: () => `
   ${shapes([{k:'circle',x:58,y:-6,w:70,c:'#FF8E5E',t:16},{k:'star',x:-10,y:70,w:46,c:'#161412',t:20,r:60},{k:'stripes',x:68,y:74,w:34,c:'#FFF6EA',o:.5}])}
   <div class="content" style="justify-content:center">
-    <div class="h1 a" style="--d:.15s">${YEAR} was a big year for you and Claude.</div>
-    <div class="h3 a mt3" style="--d:1.4s">You asked. Claude built.<br>Let's look back at all of it.</div>
+    <div class="h1 a" style="--d:.15s">${YEAR} was a big year for you and ${AGENT}.</div>
+    <div class="h3 a mt3" style="--d:1.4s">You asked. ${AGENT_CAP} built.<br>Let's look back at all of it.</div>
   </div>` });
 
 // 3. First prompt
@@ -345,7 +353,7 @@ add({ id: 'days', theme: 'lime', dur: 8500, energy: 2, html: () => {
     return `<div class="mon"><div class="mn">${mn.slice(0,3)}</div><div class="cal">${cells.join('')}</div></div>`; }).join('');
   return `<div class="content">
     <div class="kicker a" style="--d:.1s">Showing up</div>
-    <div class="h1 a mt1" style="--d:.2s">You opened Claude on <span style="color:#6C4BFF">${fmt(T.activeDays)}</span> days this year.</div>
+    <div class="h1 a mt1" style="--d:.2s">You opened ${AGENT} on <span style="color:#6C4BFF">${fmt(T.activeDays)}</span> days this year.</div>
     <div class="months mt3">${months}</div>
     <div class="spacer"></div>
     ${T.longestStreak > 1 ? `<div class="h3 a" style="--d:2.2s">Your longest streak: ${plural(T.longestStreak, 'day')} in a row${T.streakEnd ? ', ending ' + dateLong(T.streakEnd) : ''}.</div>` : ''}
@@ -363,7 +371,7 @@ add({ id: 'days', theme: 'lime', dur: 8500, energy: 2, html: () => {
     ${shapes([{k:'star',x:72,y:38,w:30,c:'#C8F43A',t:22,r:90},{k:'ring',x:-22,y:34,w:36,c:'#FF7AB8'}])}
     <div class="content">
       <div class="kicker a" style="--d:.1s">Quick game</div>
-      <div class="h2 a mt1" style="--d:.2s">How many ${useHours ? 'hours do you think you spent with Claude' : 'prompts do you think you sent'} this year?</div>
+      <div class="h2 a mt1" style="--d:.2s">How many ${useHours ? 'hours do you think you spent with ' + AGENT : 'prompts do you think you sent'} this year?</div>
       <div class="spacer"></div>
       <div class="opts">${opts.map((o, i) => `<button class="opt a" style="--d:${.5 + i*.15}s" data-right="${o.right}"><span>${fmt(o.v)}</span><span class="mark"></span></button>`).join('')}</div>
       <div class="h3 mt2" id="quizMsg" style="min-height:8cqw"></div>
@@ -383,10 +391,10 @@ add({ id: 'hours', theme: 'pink', dur: 8000, energy: 3, cue: 'impact', html: () 
     <div class="spacer"></div>
     <div class="h2 a" style="--d:.2s">You spent</div>
     <div class="big a" style="--d:.35s;font-size:${bigSize(fmt(timeN))}cqw" data-count="${timeN}">0</div>
-    <div class="h2 a" style="--d:.5s">${timeU} with Claude.</div>
+    <div class="h2 a" style="--d:.5s">${timeU} with ${AGENT}.</div>
     <div class="spacer"></div>
     <div class="h3 a" style="--d:1.6s">That's ${hours >= 48 ? fmt(Math.round(hours / 24)) + ' full days' : hours >= 8 ? Math.round(hours / 8) + ' full workdays' : 'a solid start'}.</div>
-    ${T.claudeHours > hours * 1.15 ? `<div class="body a mt2" style="--d:2.2s">And because you ran sessions side by side, Claude itself logged <b>${fmt(T.claudeHours)} hours</b> of work for you.</div>` : ''}
+    ${T.claudeHours > hours * 1.15 ? `<div class="body a mt2" style="--d:2.2s">And because you ran sessions side by side, ${AGENT} logged <b>${fmt(T.claudeHours)} hours</b> of work for you.</div>` : ''}
   </div>` });
 
 // 7. Prompts and words
@@ -399,10 +407,27 @@ add({ id: 'hours', theme: 'pink', dur: 8000, energy: 3, cue: 'impact', html: () 
     <div class="content">
       <div class="kicker a" style="--d:.1s">The conversation</div>
       <div class="h1 a mt1" style="--d:.2s">You sent <span data-count="${T.prompts}">0</span> prompts.</div>
-      <div class="h2 a mt2" style="--d:1.2s">Claude wrote back ${short(T.claudeWords)} words.</div>
+      <div class="h2 a mt2" style="--d:1.2s">${AGENT_CAP} wrote back ${short(T.claudeWords)} words.</div>
       <div class="spacer"></div>
       <div class="books">${Array.from({ length: nBooks }, (_, i) => `<i style="height:${(nBooks > 18 ? 12 : 18) + (i*37)%(nBooks > 18 ? 8 : 14)}cqw;background:${bookColors[i % bookColors.length]};--d:${(1.8 + i*0.06).toFixed(2)}s"></i>`).join('')}</div>
       <div class="h3 a mt2" style="--d:2.4s">${novels >= 1 ? `That's about ${fmt(Math.round(novels))} novel${Math.round(novels) === 1 ? '' : 's'} worth of words.` : `That's ${fmt(T.claudeWords)} words, written just for you.`}</div>
+    </div>` });
+}
+
+// 7b. Agent stack (when multiple agents combined)
+if (IS_MULTI && D.sources.length > 1) {
+  const srcs = D.sources.slice(0, 6);
+  const maxVal = Math.max(1, ...srcs.map(s => s.tokens || s.prompts || 1));
+  add({ id: 'agents', theme: 'cream', dur: 8500, energy: 3, html: () => `
+    ${shapes([{k:'circle',x:66,y:-8,w:42,c:'#E2653A',t:16},{k:'grid',x:-6,y:72,w:32,c:'#6C4BFF',o:.4}])}
+    <div class="content">
+      <div class="kicker a" style="--d:.1s">Your agent stack</div>
+      <div class="h2 a mt1" style="--d:.2s">${D.sources.length} agents, one combined year.</div>
+      <div class="hero1 a mt2" style="--d:.45s;background:#161412;color:#F3EEE3">
+        <div class="disc" style="background:#E2653A;color:#161412">1</div>
+        <div style="min-width:0"><div class="h2" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(srcs[0].name)}</div><div class="small" style="opacity:.8">${short(srcs[0].tokens)} tokens &#183; ${fmt(srcs[0].prompts)} prompts &#183; ${fmt(srcs[0].sessions)} sessions</div></div>
+      </div>
+      <div class="rank mt2">${srcs.slice(1).map((s, i) => `<div class="barrow a" style="--d:${.8 + i*.15}s"><span class="lab">${i+2}. ${esc(s.name)}</span><span class="track" style="background:rgba(22,20,18,.1)"><span class="fill" data-w="${Math.max(4, (s.tokens || s.prompts || 1) / maxVal * 100)}" style="background:#161412"></span></span><span class="val">${s.tokens ? short(s.tokens) : fmt(s.prompts) + 'p'}</span></div>`).join('')}</div>
     </div>` });
 }
 
@@ -411,8 +436,8 @@ if (topModel) {
   add({ id: 'model-tease', theme: 'night', dur: 3800, energy: 2, cue: 'riser', html: () => `
     ${shapes([{k:'ring',x:10,y:30,w:80,c:'#FF7AB8',t:8,o:.6},{k:'ring',x:24,y:38,w:52,c:'#6C4BFF',t:10,o:.8}])}
     <div class="content" style="justify-content:center;text-align:center">
-      <div class="h2 a" style="--d:.1s">Out of every model you used this year,</div>
-      <div class="h2 a mt2" style="--d:1.2s;color:#FF7AB8">one was your favorite.</div>
+      <div class="h2 a" style="--d:.1s">Out of the models in your recorded history,</div>
+      <div class="h2 a mt2" style="--d:1.2s;color:#FF7AB8">one led the count.</div>
     </div>` });
   const others = D.models.slice(1, 5);
   const maxShare = D.models[0].share || 1;
@@ -421,7 +446,7 @@ if (topModel) {
     <div class="content">
       <div class="kicker a" style="--d:.1s">Your top model</div>
       <div class="big pop" style="--d:.25s;font-size:${bigSize(topModel.name.split(' ').reduce((a, w) => w.length > a.length ? w : a, ''), 40)}cqw;margin-top:4cqw;line-height:.86">${topModel.name.split(' ').map(esc).join('<br>')}</div>
-      <div class="h3 a mt2" style="--d:.8s">${pct(topModel.share)} of everything Claude did for you ran on ${esc(topModel.name)}.</div>
+      <div class="h3 a mt2" style="--d:.8s">${IS_MULTI ? `${pct(topModel.share)} of recorded model tokens, including cache reads, were attributed to ${esc(topModel.name)}.` : `${pct(topModel.share)} of everything ${AGENT} did for you ran on ${esc(topModel.name)}.`}</div>
       <div class="spacer"></div>
       ${others.length ? `<div class="kicker a" style="--d:1.4s">The rest of your lineup</div>
       <div class="rank mt1">${others.map((m, i) => `<div class="barrow a" style="--d:${1.5 + i*.15}s"><span class="lab">${i+2}. ${esc(m.name)}</span><span class="track" style="background:rgba(22,20,18,.1)"><span class="fill" data-w="${Math.max(4, m.share / maxShare * 100)}" style="background:#161412"></span></span><span class="val">${pct(m.share)}</span></div>`).join('')}</div>` : ''}
@@ -487,10 +512,10 @@ if ((D.tools || []).length) {
   add({ id: 'tools', theme: 'ink', dur: 8000, energy: 3, html: () => `
     ${shapes([{k:'half',x:66,y:-10,w:46,c:'#6C4BFF',t:14,o:.8}])}
     <div class="content">
-      <div class="kicker a" style="--d:.1s">Claude's toolbox</div>
+      <div class="kicker a" style="--d:.1s">${AGENT_POS} toolbox</div>
       <div class="h2 a mt1" style="--d:.2s">Your most-used tool was <span style="color:#C8F43A">${esc(label(tl[0].name))}</span>.</div>
       <div class="big a" style="--d:.5s;font-size:${bigSize(fmt(tl[0].count), 30)}cqw;margin-top:3cqw" data-count="${tl[0].count}">0</div>
-      <div class="small a" style="--d:.6s">times Claude reached for it</div>
+      <div class="small a" style="--d:.6s">times ${AGENT} reached for it</div>
       <div class="spacer"></div>
       <div class="rank">${tl.map((t, i) => `<div class="barrow a" style="--d:${1 + i*.12}s"><span class="lab">${esc(label(t.name))}</span><span class="track" style="background:rgba(255,255,255,.08)"><span class="fill" data-w="${Math.max(3, t.count / max * 100)}" style="background:${i ? '#F3EEE3' : '#C8F43A'}"></span></span><span class="val">${short(t.count)}</span></div>`).join('')}</div>
     </div>` });
@@ -516,7 +541,7 @@ if ((D.useCases || []).length) {
   add({ id: 'usecases', theme: 'pink', dur: 8500, energy: 3, html: () => `
     <div class="content">
       <div class="kicker a" style="--d:.1s">Your genres</div>
-      <div class="h2 a mt1" style="--d:.2s">You used Claude for ${plural(D.useCases.length, 'kind')} of work. Your top genre was ${esc(top1.name)}.</div>
+      <div class="h2 a mt1" style="--d:.2s">You used ${AGENT} for ${plural(D.useCases.length, 'kind')} of work. Your top genre was ${esc(top1.name)}.</div>
       <div style="position:relative;width:${W}cqw;height:${H}cqw;margin-top:4cqw">${circles.map(c => `<div class="pop" style="--d:${.6 + c.i*.15}s;position:absolute;left:${c.x - c.r}cqw;top:${c.y - c.r}cqw;width:${2*c.r}cqw;height:${2*c.r}cqw;border-radius:50%;background:${cols[c.i]};color:${fg[c.i]};display:grid;place-items:center;text-align:center;padding:1.5cqw"><div><div style="font-weight:800;font-size:${Math.max(3, c.r/3.2)}cqw;line-height:1">${pct(c.u.share)}</div><div style="font-weight:700;font-size:${Math.max(2.4, c.r/7)}cqw;line-height:1.1;margin-top:.6cqw">${esc(c.u.name)}</div></div></div>`).join('')}</div>
     </div>` });
 }
@@ -542,7 +567,7 @@ if ((D.langs || []).length) {
     return `<line x1="${50 + r0*Math.cos(a)}" y1="${50 + r0*Math.sin(a)}" x2="${50 + r1*Math.cos(a)}" y2="${50 + r1*Math.sin(a)}" stroke="${h === ph ? '#FF7AB8' : '#F3EEE3'}" stroke-width="3.4" stroke-linecap="round" class="pop" style="--d:${(.6 + h*.04).toFixed(2)}s;transform-origin:50px 50px"/>`; }).join('');
   add({ id: 'clock', theme: 'night', dur: 8000, energy: 2, html: () => `
     <div class="content">
-      <div class="kicker a" style="--d:.1s">Your Claude clock</div>
+      <div class="kicker a" style="--d:.1s">Your ${IS_MULTI ? 'agent' : 'Claude'} clock</div>
       <div class="h1 a mt1" style="--d:.2s">You're ${/^[aeiou]/i.test(D.clock?.label || 'Builder') ? 'an' : 'a'} <span style="color:#FF7AB8">${esc(D.clock?.label || 'Builder')}</span>.</div>
       <svg viewBox="0 0 100 100" class="mt2" style="width:78cqw;align-self:center;overflow:visible">${bars}
         <text x="50" y="47" text-anchor="middle" fill="#F3EEE3" style="font:800 7px var(--display)">${esc(D.clock?.peakLabel || '')}</text>
@@ -566,7 +591,7 @@ if (D.biggestDay) {
       <div class="tiles mt3">
         <div class="tile pop" style="--d:.7s;background:#161412;color:#FFF6EA"><b data-count="${b.prompts}">0</b><span>prompts</span></div>
         <div class="tile pop" style="--d:.85s;background:#FFF6EA;color:#161412"><b>${fmt(b.sessions)}</b><span>${sessWord}</span></div>
-        ${b.claudeHours ? `<div class="tile pop" style="--d:1s;background:#FFF6EA;color:#161412"><b>${b.claudeHours}</b><span>hours of Claude work${b.hours && b.claudeHours > b.hours * 1.2 ? ' in ' + b.hours + ' real hours' : ''}</span></div>` : ''}
+        ${b.claudeHours ? `<div class="tile pop" style="--d:1s;background:#FFF6EA;color:#161412"><b>${b.claudeHours}</b><span>hours of ${IS_MULTI ? 'agent' : 'Claude'} work${b.hours && b.claudeHours > b.hours * 1.2 ? ' in ' + b.hours + ' real hours' : ''}</span></div>` : ''}
         <div class="tile pop" style="--d:1.15s;background:#161412;color:#FFF6EA"><b>${DAYS[dt(b.date).getDay()].slice(0,3)}</b><span>${DAYS[dt(b.date).getDay()]}, ${dateLong(b.date)}</span></div>
       </div>
       <div class="spacer"></div>
@@ -578,16 +603,16 @@ if (D.biggestDay) {
 {
   const r = D.receipts || {};
   const all = [
-    { v: r.absolutelyRight, l: 'times Claude said "You\'re absolutely right"', q: r.absolutelyRight ? (r.absolutelyRight > 50 ? 'It meant it every time.' : 'Claude has been working on it.') : 'Zero. Claude grew up this year.', force: true },
-    { v: r.please, l: 'times you said please', q: r.please ? 'Claude noticed.' : 'Not once. Bold.', force: true },
-    { v: r.interrupts, l: 'times you hit Esc mid-answer', q: 'You know what you want.', force: true },
+    { v: r.absolutelyRight, l: `times ${AGENT} said "You're absolutely right"`, q: r.absolutelyRight ? (r.absolutelyRight > 50 ? 'It meant it every time.' : 'Working on it.') : 'Zero. Grew up this year.', force: true },
+    { v: r.please, l: 'times you said please', q: r.please ? 'Noticed.' : 'Not once. Bold.', force: true },
+    { v: r.interrupts, l: 'times you interrupted mid-answer', q: 'You know what you want.', force: true },
     { v: r.thanks, l: 'times you said thank you', q: 'Manners never go out of style.' },
-    { v: r.pushback, l: 'times you told Claude it was wrong', q: 'Keeping it honest.' },
-    { v: r.wow, l: 'times Claude got a "wow" or "perfect"', q: 'Those were good days.' },
-    { v: r.swears, l: 'times you swore at Claude', q: 'It happens to the best of us.' },
-    { v: T.commits, l: 'commits Claude helped you ship', q: 'Out the door.' },
+    { v: r.pushback, l: `times you told ${AGENT} it was wrong`, q: 'Keeping it honest.' },
+    { v: r.wow, l: `times ${AGENT} got a "wow" or "perfect"`, q: 'Those were good days.' },
+    { v: r.swears, l: `times you swore at ${AGENT}`, q: 'It happens to the best of us.' },
+    { v: T.commits, l: `commits ${AGENT} helped you ship`, q: 'Out the door.' },
     { v: T.subagents, l: 'subagents you put to work', q: 'Your own little team.' },
-    { v: T.linesWritten, l: 'lines of code and text Claude wrote', q: 'Line by line.' },
+    { v: T.linesWritten, l: `lines of code and text ${AGENT} wrote`, q: 'Line by line.' },
     { v: r.allCaps, l: 'prompts typed in ALL CAPS', q: 'WE HEARD YOU.' },
   ];
   const forced = all.filter(x => x.force);
@@ -608,11 +633,11 @@ if ((D.value?.usd || 0) > 0) {
     ${shapes([{k:'star',x:58,y:54,w:46,c:'#FFC53D',t:30,r:180,o:.9},{k:'circle',x:-14,y:60,w:30,c:'#E2653A'}])}
     <div class="content">
       <div class="kicker a" style="--d:.1s">The bill you didn't pay</div>
-      <div class="h2 a mt1" style="--d:.2s">At API prices, your year with Claude was worth</div>
+      <div class="h2 a mt1" style="--d:.2s">At API prices, your year with ${AGENT} was worth</div>
       <div class="big a" style="--d:.5s;color:#FFC53D;font-size:${D.value.usd >= 100000 ? 19 : 23}cqw;margin-top:3cqw">$<span data-count="${D.value.usd}">0</span></div>
       <div class="h3 a mt2" style="--d:1.3s">That's about $${fmt(D.value.perActiveDay)} for every day you showed up, across ${short(T.tokens)} tokens.</div>
       <div class="spacer"></div>
-      <div class="foot a" style="--d:1.8s">Estimate: your token counts times Anthropic's list prices per model. If you're on a subscription, this is not what you paid.</div>
+      <div class="foot a" style="--d:1.8s">Estimate: your token counts times ${IS_MULTI ? 'public API' : "Anthropic's"} list prices per model. If you're on a subscription or local/free tier, this is not what you paid.</div>
     </div>` });
 }
 
@@ -624,10 +649,10 @@ if (D.value?.topPct != null) {
       <div class="kicker a" style="--d:.1s">How you stack up</div>
       <div class="h2 a mt1" style="--d:.2s">You're in the</div>
       <div class="big pop" style="--d:.4s;color:#C8F43A;font-size:30cqw">top ${tp}%</div>
-      <div class="h2 a" style="--d:.7s">of Claude Code users.</div>
+      <div class="h2 a" style="--d:.7s">${IS_MULTI ? 'vs Claude Code daily benchmark.' : 'of Claude Code users.'}</div>
       <div class="dots mt3 a" style="--d:1s">${Array.from({ length: 1000 }, (_, i) => `<i class="${i < lit ? 'me' : ''}"></i>`).reverse().join('')}</div>
       <div class="spacer"></div>
-      <div class="foot a" style="--d:1.6s">Estimated from your daily usage against Anthropic's published Claude Code benchmark (about $13 a day on average, under $30 for 90% of users). Each dot is 1 in 1,000.</div>
+      <div class="foot a" style="--d:1.6s">Estimated from your daily ${IS_MULTI ? 'combined ' : ''}usage against Anthropic's published Claude Code benchmark (about $13 a day on average, under $30 for 90% of users). Each dot is 1 in 1,000.</div>
     </div>` });
 }
 
@@ -638,13 +663,13 @@ if (D.value?.topPct != null) {
     ${shapes([{k:'flower',x:-20,y:56,w:80,c:'#6C4BFF',t:10,o:.7},{k:'flower',x:46,y:-10,w:70,c:'#FF7AB8',t:12,o:.6}])}
     <div class="content" style="justify-content:center">
       <div class="h2 a" style="--d:.1s">One more thing.</div>
-      <div class="h1 a mt2" style="--d:1.1s">We figured out your Claude personality.</div>
+      <div class="h1 a mt2" style="--d:1.1s">We figured out your ${IS_MULTI ? 'agent' : 'Claude'} personality.</div>
     </div>` });
   const c1 = p.colors?.[0] || '#6C4BFF', c2 = p.colors?.[1] || '#FF7AB8';
   add({ id: 'persona', theme: 'ink', dur: 11000, energy: 4, cue: 'impact', bg: c1, html: () => `
     <div class="aura"><i style="width:90cqw;height:90cqw;left:-20cqw;top:-10cqw;background:${c1}"></i><i style="width:80cqw;height:80cqw;right:-25cqw;top:40cqh;background:${c2};animation-delay:-3s"></i><i style="width:60cqw;height:60cqw;left:10cqw;bottom:-20cqw;background:#161412;opacity:.6;animation-delay:-6s"></i></div>
     <div class="content" style="color:#fff;text-shadow:0 .4cqw 2cqw rgba(0,0,0,.25)">
-      <div class="kicker a" style="--d:.1s">Your Claude personality</div>
+      <div class="kicker a" style="--d:.1s">Your ${IS_MULTI ? 'agent' : 'Claude'} personality</div>
       <div class="h1 pop mt1" style="--d:.3s;font-size:15cqw">${esc(p.name || 'The Builder')}</div>
       <div class="h3 a mt2" style="--d:.8s">${esc(p.tagline || '')}</div>
       <div class="code mt3">${(p.legend || []).map((l, i) => `<div class="pop" style="--d:${1.2 + i*.15}s"><b>${l.letter}</b><small>${esc(l.word)}</small></div>`).join('')}</div>
@@ -658,11 +683,11 @@ if (D.value?.topPct != null) {
 // 22. Summary share card
 add({ id: 'summary', theme: 'ink', dur: 0, energy: 1, html: () => `
   <div class="content">
-    <div class="kicker a" style="--d:.1s;text-align:center">Your ${YEAR} Claude Wrapped</div>
-    <img class="cardimg mt1 pop" style="--d:.2s" id="cardImg" alt="Your Claude Wrapped summary card">
+    <div class="kicker a" style="--d:.1s;text-align:center">Your ${YEAR} ${esc(BRAND)} Wrapped</div>
+    <img class="cardimg mt1 pop" style="--d:.2s" id="cardImg" alt="Your ${esc(BRAND)} Wrapped summary card">
     <div class="swatches" id="swatches"></div>
     <div class="actions"><button id="saveBtn">Save image</button><button class="ghost" id="shareBtn">Share</button><button class="ghost" id="replayBtn">Replay</button></div>
-    ${D.coverage?.partial ? `<div class="foot" style="text-align:center;margin-top:2.4cqw">Your ${CH ? 'Claude Code ' : ''}history starts ${dateLong(D.coverage.codeFirstDay || D.coverage.firstDay)}. Claude Code clears old sessions after 30 days by default. Set "cleanupPeriodDays": 400 in ~/.claude/settings.json for a full Wrapped next year.</div>` : ''}
+    ${D.coverage?.partial ? `<div class="foot" style="text-align:center;margin-top:2.4cqw">${IS_MULTI ? esc(D.coverage.note || 'Coverage is partial and counts are estimates.') : `Your ${CH ? 'Claude Code ' : ''}history starts ${dateLong(D.coverage.codeFirstDay || D.coverage.firstDay)}. Claude Code clears old sessions after 30 days by default. Set "cleanupPeriodDays": 400 in ~/.claude/settings.json for a full Wrapped next year.`}</div>` : ''}
     <div class="presented">Presented by <img src="${LOGO_DARK}" alt="AIS"></div>
     <div class="unofficial">An unofficial fan project. Not affiliated with Anthropic or Spotify.</div>
   </div>`,
@@ -691,13 +716,13 @@ const Card = (() => {
     x.fillStyle = th.panel; x.globalAlpha = .9; x.beginPath(); x.arc(980, 170, 230, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
     x.fillStyle = th.ac; x.beginPath(); for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2, r = 70 + 16 * Math.sin(a * 6); x.lineTo(980 + r * Math.cos(a), 170 + r * Math.sin(a)); } x.fill();
     // header
-    x.fillStyle = th.fg; x.font = M(700, 30); x.fillText(`CLAUDE WRAPPED ${YEAR}`, 80, 120);
+    x.fillStyle = th.fg; x.font = M(700, 30); x.fillText(`${BRAND.toUpperCase()} WRAPPED ${YEAR}`, 80, 120);
     const nm = firstName ? `${firstName}'s year` : 'My year'; x.font = F(800, 96); x.fillText(ell(nm, 720), 80, 230);
-    x.font = F(800, 96); x.fillText('with Claude', 80, 322);
+    x.font = F(800, 96); x.fillText(IS_MULTI ? 'with AI Agents' : 'with Claude', 80, 322);
     // personality panel
     const p = D.personality || {};
     x.fillStyle = th.panel; roundRect(x, 70, 380, 940, 330, 44); x.fill();
-    x.fillStyle = th.pfg; x.font = M(700, 26); x.fillText('MY CLAUDE PERSONALITY', 120, 450);
+    x.fillStyle = th.pfg; x.font = M(700, 26); x.fillText(IS_MULTI ? 'MY AGENT PERSONALITY' : 'MY CLAUDE PERSONALITY', 120, 450);
     const ps = fit(p.name || 'The Builder', 840, 120, 60); x.font = F(800, ps); x.fillText(p.name || 'The Builder', 120, 450 + ps + 10);
     { const lg = (p.legend || []).map(l => `${l.letter} ${l.word}`).join('  ·  '); let fs = 34; x.font = M(700, fs); while (fs > 18 && x.measureText(lg).width > 840) { fs -= 1; x.font = M(700, fs); } x.fillText(lg, 120, 668); }
     // two columns
@@ -709,8 +734,8 @@ const Card = (() => {
     if (sk.length) col((D.skills || []).length || (D.slash || []).length ? 'TOP SKILLS' : 'TOP TOOLS', sk, 560);
     else if (CH) col('IN THE CLAUDE APP', [plural(CH.conversations, 'chat'), plural(CH.artifacts, 'artifact'), plural(CH.projects, 'project')], 560);
     // stats grid
-    const stats = [[fmt(timeN), timeU + ' with Claude'], [fmt(T.prompts), 'prompts sent'], [fmt(T.activeDays), 'days active'],
-      D.value?.topPct != null ? [`Top ${D.value.topPct}%`, 'of Claude Code users'] : T.tokens ? [short(T.tokens), 'tokens'] : [fmt(T.chats || T.sessions), CH ? 'chats' : 'sessions']];
+    const stats = [[fmt(timeN), timeU + (IS_MULTI ? ' across agents' : ' with Claude')], [fmt(T.prompts), 'prompts sent'], [fmt(T.activeDays), 'days active'],
+      IS_MULTI ? [short(T.tokens), 'total tokens'] : (D.value?.topPct != null ? [`Top ${D.value.topPct}%`, 'of Claude Code users'] : T.tokens ? [short(T.tokens), 'tokens'] : [fmt(T.chats || T.sessions), CH ? 'chats' : 'sessions'])];
     stats.forEach(([v, l], i) => { const sx = 80 + (i % 2) * 480, sy = 1140 + Math.floor(i / 2) * 230;
       x.fillStyle = th.fg; x.globalAlpha = .12; roundRect(x, sx - 10, sy - 10, 450, 200, 30); x.fill(); x.globalAlpha = 1;
       const vs = fit(v, 400, 92, 44); x.font = F(800, vs); x.fillText(v, sx + 24, sy + 100); x.font = M(700, 26); x.fillText(l.toUpperCase(), sx + 24, sy + 160); });

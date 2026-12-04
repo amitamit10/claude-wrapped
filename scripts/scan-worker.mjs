@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GAP_CAP_MS, categorize, dayKey, inc, wordCount, newAgg, scorePrompt, scoreReply } from './common.mjs';
 
-const { files, year } = workerData;
+const { files, year, scCutoff } = workerData;
 
 const LANGS = {
   ts: 'TypeScript', tsx: 'TypeScript', js: 'JavaScript', jsx: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript',
@@ -171,6 +171,14 @@ function handleLine(line, S, isSub, touch) {
       mm.output += u.output_tokens || 0;
       mm.cacheRead += u.cache_read_input_tokens || 0;
       mm.cacheWrite += u.cache_creation_input_tokens || 0;
+      if (scCutoff && dk <= scCutoff) {
+        const pm = (A.modelsPreCutoff[model] ||= { msgs: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+        pm.msgs++;
+        pm.input += u.input_tokens || 0;
+        pm.output += u.output_tokens || 0;
+        pm.cacheRead += u.cache_read_input_tokens || 0;
+        pm.cacheWrite += u.cache_creation_input_tokens || 0;
+      }
       const tok = (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
       S.tokens += tok;
       day(dk).tokens += tok;

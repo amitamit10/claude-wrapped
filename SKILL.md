@@ -12,6 +12,7 @@ It reads two sources:
 
 - **Claude Code session logs** on this computer. Always read, and the main source.
 - **A claude.ai chat export**, only when the user provides one. It adds their Claude app chats to the same story, plus an "In the Claude app" slide.
+- **Other agents**, only with `--all-agents`: supported local Codex, OpenCode, Hermes, and Antigravity logs. This requires Python 3.10+ and `zstd` for compressed Codex logs. Combined coverage is partial and counters can differ across providers.
 
 ## Run it
 
@@ -54,7 +55,7 @@ Controls: tap the right side to go forward, the left side to go back, press and 
 
 ## Privacy
 
-- The scan reads `~/.claude/projects/**.jsonl`, `~/.claude/history.jsonl`, and `~/.claude/stats-cache.json` (or `CLAUDE_CONFIG_DIR` if set), plus the export file they point it at. Nothing leaves the machine.
+- The normal scan reads `~/.claude/projects/**.jsonl`, `~/.claude/history.jsonl`, and `~/.claude/stats-cache.json` (or `CLAUDE_CONFIG_DIR` if set), plus the export file they point it at. With `--all-agents`, it also reads local agent history. `--refresh-vps` explicitly connects to the configured SSH host and copies private remote histories into owner-only local snapshots; see README for configuration. Otherwise nothing leaves the machine.
 - The page shows the first prompt of the year, project folder names, and the title of their longest chat. The share card never shows prompt text, project names, or chat titles, so it's safe to post.
 - Say so if they ask whether it's safe to share.
 

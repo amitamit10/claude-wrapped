@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
-import { execSync, spawn } from 'node:child_process';
+import { execSync, execFileSync, spawn } from 'node:child_process';
 import { scanChatExport } from './chat-export.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +20,11 @@ const argv = process.argv.slice(2);
 const arg = (name, def) => { const i = argv.indexOf('--' + name); return i === -1 ? def : (argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : true); };
 const YEAR = Number(arg('year', new Date().getFullYear()));
 const OPEN = !argv.includes('--no-open');
+const ALL_AGENTS = argv.includes('--all-agents');
+const DEFAULT_VPS_DB = path.join(os.homedir(), '.cache', 'claude-wrapped', 'hermes_vps_slim.db');
+const DEFAULT_VPS_OPENCODE_DB = path.join(os.homedir(), '.cache', 'claude-wrapped', 'opencode_vps.db');
+const VPS_HERMES = (v => (v && v !== true ? String(v) : (ALL_AGENTS && (argv.includes('--cached-vps') || argv.includes('--refresh-vps')) ? DEFAULT_VPS_DB : null)))(arg('vps-hermes', null));
+const VPS_OPENCODE = (v => (v && v !== true ? String(v) : (ALL_AGENTS && (argv.includes('--cached-vps') || argv.includes('--refresh-vps')) ? DEFAULT_VPS_OPENCODE_DB : null)))(arg('vps-opencode', null));
 const CHAT = (v => (v && v !== true ? String(v) : null))(arg('chat', null));
 const OUT_DIR = path.resolve(String(arg('out', path.join(os.homedir(), 'claude-wrapped'))));
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -27,7 +32,7 @@ const log = (...a) => process.stderr.write(a.join(' ') + '\n');
 
 // ---------- find transcripts ----------
 const projectsDir = path.join(CLAUDE_DIR, 'projects');
-if (!fs.existsSync(projectsDir) && !CHAT) {
+if (!fs.existsSync(projectsDir) && !CHAT && !ALL_AGENTS) {
   log(`No Claude Code history found at ${projectsDir}. Run some Claude Code sessions first, or pass --chat <your claude.ai export zip>.`);
   process.exit(2);
 }
@@ -42,11 +47,22 @@ function walk(dir, out) {
   }
   return out;
 }
+let sc = null;
+try { sc = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, 'stats-cache.json'), 'utf8')); } catch {}
+const scCutoff = sc?.lastComputedDate || null;
+
+const projectDirs = [projectsDir];
+if (ALL_AGENTS) {
+  const freeProjDir = path.join(os.homedir(), '.claude-free', 'config', 'projects');
+  if (fs.existsSync(freeProjDir)) projectDirs.push(freeProjDir);
+}
 const groups = [];
-for (const d of (fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir, { withFileTypes: true }) : [])) {
-  if (!d.isDirectory()) continue;
-  const files = walk(path.join(projectsDir, d.name), []);
-  if (files.length) groups.push({ files, size: files.reduce((a, f) => a + f.size, 0) });
+for (const pDir of projectDirs) {
+  for (const d of (fs.existsSync(pDir) ? fs.readdirSync(pDir, { withFileTypes: true }) : [])) {
+    if (!d.isDirectory()) continue;
+    const files = walk(path.join(pDir, d.name), []);
+    if (files.length) groups.push({ files, size: files.reduce((a, f) => a + f.size, 0) });
+  }
 }
 const totalFiles = groups.reduce((a, g) => a + g.files.length, 0);
 const totalBytes = groups.reduce((a, g) => a + g.size, 0);
@@ -56,7 +72,7 @@ const noHistory = () => {
   log(`Use Claude Code for a few days and run this again. Older years: add --year ${YEAR - 1}. Claude app user? Export your data from claude.ai (Settings > Privacy > Export data) and add --chat <the zip>.`);
   process.exit(2);
 };
-if (!totalFiles && !CHAT) noHistory();
+if (!totalFiles && !CHAT && !ALL_AGENTS) noHistory();
 
 // ---------- scan in parallel (one project folder never splits across workers) ----------
 const nWorkers = Math.max(1, Math.min(8, (os.cpus()?.length || 2) - 1, groups.length));
@@ -68,7 +84,7 @@ const t0 = Date.now();
 let doneFiles = 0, lastPct = 0;
 const wall = new Uint8Array(367 * 1440);
 const parts = await Promise.all(buckets.filter(b => b.files.length).map(b => new Promise((resolve, reject) => {
-  const w = new Worker(path.join(HERE, 'scan-worker.mjs'), { workerData: { files: b.files, year: YEAR } });
+  const w = new Worker(path.join(HERE, 'scan-worker.mjs'), { workerData: { files: b.files, year: YEAR, scCutoff } });
   w.on('message', m => {
     if (m.progress) {
       doneFiles++;
@@ -107,7 +123,14 @@ A.prompts ||= 0; A.sessions ||= []; A.days ||= {}; A.models ||= {};
 const pad = n => (n < 10 ? '0' + n : '' + n);
 const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const transcriptDays = new Set(Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs));
-let extraDays = 0, extraPrompts = 0;
+let extraDays = 0, extraPrompts = 0, histMinutes = 0;
+const Y0_HIST = new Date(YEAR, 0, 1).getTime();
+const markHistWindow = (fromMs, toMs) => {
+  const a = Math.max(0, Math.floor((fromMs - Y0_HIST) / 60000));
+  const b = Math.min(wall.length - 1, Math.floor((toMs - Y0_HIST) / 60000));
+  for (let i = a; i <= b; i++) wall[i] = 1;
+};
+const histTsByDay = {};
 try {
   const lines = fs.readFileSync(path.join(CLAUDE_DIR, 'history.jsonl'), 'utf8').split('\n');
   for (const l of lines) {
@@ -122,21 +145,94 @@ try {
     const dd = (A.days[k] ||= { prompts: 0, msgs: 0, minutes: 0, tokens: 0, sessions: 0, history: true });
     dd.prompts++; A.prompts++; extraPrompts++;
     A.hours[d.getHours()]++; A.weekdays[d.getDay()]++;
+    (histTsByDay[k] ||= []).push(d.getTime());
     if (!A.firstPrompt || d.getTime() < A.firstPrompt.ts) A.firstPrompt = { ts: d.getTime(), text: t.replace(/\s+/g, ' ').slice(0, 160), project: o.project ? path.basename(o.project) : null };
   }
 } catch {}
-try {
-  const sc = JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, 'stats-cache.json'), 'utf8'));
+for (const [k, tss] of Object.entries(histTsByDay)) {
+  tss.sort((a, b) => a - b);
+  let mins = 0;
+  for (let i = 0; i < tss.length; i++) {
+    if (i > 0) {
+      const gap = Math.min(tss[i] - tss[i - 1], 10 * 60 * 1000);
+      mins += gap / 60000;
+      markHistWindow(tss[i] - gap, tss[i]);
+    }
+    // Credit brief active turn time per prompt cluster
+    markHistWindow(tss[i], tss[i] + 90 * 1000);
+  }
+  const floorMins = Math.min(60, tss.length * 1.5);
+  const finalMins = Math.max(mins, floorMins);
+  A.days[k].minutes += finalMins;
+  histMinutes += finalMins;
+}
+if (sc) {
+  let histAssistantMsgs = 0;
   for (const a of sc.dailyActivity || []) {
     if (!a.date?.startsWith(String(YEAR)) || transcriptDays.has(a.date)) continue;
     const dd = (A.days[a.date] ||= { prompts: 0, msgs: 0, minutes: 0, tokens: 0, sessions: 0, history: true });
     if (!dd.sessions && a.sessionCount) { dd.sessions = a.sessionCount; A.extraSessions = (A.extraSessions || 0) + a.sessionCount; }
-    if (!dd.msgs && a.messageCount) dd.msgs = Math.round(a.messageCount / 2);
+    if (!dd.msgs && a.messageCount) {
+      const m = Math.round(a.messageCount / 2);
+      dd.msgs = m;
+      histAssistantMsgs += m;
+      A.assistantTurns = (A.assistantTurns || 0) + m;
+    }
+    if (a.toolCallCount) A.historicalToolCalls = (A.historicalToolCalls || 0) + a.toolCallCount;
   }
-} catch {}
+  for (const dt of sc.dailyModelTokens || []) {
+    if (!dt.date?.startsWith(String(YEAR)) || transcriptDays.has(dt.date)) continue;
+    const dd = (A.days[dt.date] ||= { prompts: 0, msgs: 0, minutes: 0, tokens: 0, sessions: 0, history: true });
+    const dayTok = Object.values(dt.tokensByModel || {}).reduce((s, n) => s + (Number(n) || 0), 0);
+    if (!dd.tokens && dayTok > 0) dd.tokens = dayTok;
+  }
+  // modelUsage is a lifetime total and cannot safely be attributed to a single year.
+
+}
 for (const k of Object.keys(A.days)) if (!transcriptDays.has(k)) extraDays++;
 // Claude Code coverage, before chats fill in the rest of the year.
 const codeDayKeys = Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs).sort();
+
+// ---------- extra installed agents + VPS Hermes (optional --all-agents) ----------
+let sources = null;
+if (ALL_AGENTS) {
+  const ccTokens = Object.values(A.models || {}).reduce((a, m) => a + (m.input || 0) + (m.output || 0) + (m.cacheRead || 0) + (m.cacheWrite || 0), 0);
+  const ccMinutes = (A.sessions || []).reduce((a, s) => a + (s.activeMin || 0), 0) + histMinutes;
+  const ccSource = {
+    id: 'claude-code',
+    name: 'Claude Code',
+    sessions: (A.sessions || []).filter(s => s.prompts > 0).length + (A.extraSessions || 0),
+    prompts: A.prompts || 0,
+    replies: A.assistantTurns || 0,
+    hours: Math.round(ccMinutes / 6) / 10,
+    tokens: ccTokens,
+    subagents: A.subagentsSpawned || 0,
+  };
+  if (argv.includes('--refresh-vps')) {
+      log('Refreshing VPS snapshots over SSH...');
+      execFileSync('python3', [path.join(HERE, 'refresh-vps-snapshots.py')], { stdio: 'inherit', timeout: 240000 });
+  }
+  for (const db of [VPS_HERMES, VPS_OPENCODE]) {
+    if (db && !fs.existsSync(db)) throw new Error(`Requested remote snapshot not found: ${db}`);
+  }
+  try {
+    const tExtra = Date.now();
+    const pyArgs = [path.join(HERE, 'scan-extra-agents.py'), '--year', String(YEAR)];
+    if (VPS_HERMES) pyArgs.push('--vps-hermes', VPS_HERMES);
+    if (VPS_OPENCODE && fs.existsSync(VPS_OPENCODE)) pyArgs.push('--vps-opencode', VPS_OPENCODE);
+    log(`Scanning installed agents${VPS_HERMES ? ' + VPS Hermes' : ''}...`);
+    const raw = execFileSync('python3', pyArgs, { maxBuffer: 256 * 1024 * 1024, encoding: 'utf8' });
+    const extra = JSON.parse(raw);
+    mergeAgg(A, extra.agg || {});
+    for (const idx of extra.minuteIndices || []) wall[idx] = 1;
+    sources = [ccSource, ...(extra.sources || [])]
+      .filter(s => s.prompts || s.replies || s.tokens)
+      .sort((a, b) => (b.tokens - a.tokens) || (b.prompts - a.prompts));
+    log(`  extra agents scanned in ${((Date.now() - tExtra) / 1000).toFixed(1)}s (${sources.length} total agents)`);
+  } catch (e) {
+    throw new Error(`Extra agent scan failed; combined report was not written: ${e.message}`, { cause: e });
+  }
+}
 
 // ---------- claude.ai chat export (optional) ----------
 let chat = null;
@@ -171,12 +267,22 @@ if (!A.prompts) noHistory();
 // ---------- models & value ----------
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 function prettyModel(id) {
-  const s = id.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/\[.*\]$/, '');
-  let m = s.match(/^(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:-|$)/);
-  if (m) return { family: m[1], ver: Number(m[2] + '.' + (m[3] || 0)), name: `${cap(m[1])} ${m[2]}${m[3] ? '.' + m[3] : ''}` };
-  m = s.match(/^(\d+)(?:-(\d))?-(opus|sonnet|haiku)/);
-  if (m) return { family: m[3], ver: Number(m[1] + '.' + (m[2] || 0)), name: `${cap(m[3])} ${m[1]}${m[2] ? '.' + m[2] : ''}` };
-  return { family: 'other', ver: 0, name: id };
+  const raw = String(id || 'unknown');
+  const stripped = raw.replace(/^(anthropic|openai|google|openrouter|deepseek|opencode-go|opencode)\//i, '');
+  const s = stripped.replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/\[.*\]$/, '');
+  let m = s.match(/^(opus|sonnet|haiku|fable|mythos)-(\d+)(?:[-.](\d{1,2}))?(?:-|$)/i);
+  if (m) return { family: m[1].toLowerCase(), ver: Number(m[2] + '.' + (m[3] || 0)), name: `${cap(m[1].toLowerCase())} ${m[2]}${m[3] ? '.' + m[3] : ''}` };
+  m = s.match(/^(\d+)(?:[-.](\d))?-(opus|sonnet|haiku)/i);
+  if (m) return { family: m[3].toLowerCase(), ver: Number(m[1] + '.' + (m[2] || 0)), name: `${cap(m[3].toLowerCase())} ${m[1]}${m[2] ? '.' + m[2] : ''}` };
+  const low = stripped.toLowerCase();
+  if (low.includes(':free') || low === 'big-pickle' || low.endsWith('-free')) return { family: 'free', ver: 0, name: stripped };
+  if (/^(gpt|codex|o[134])/i.test(low)) return { family: 'openai', ver: 0, name: stripped.replace(/^gpt-/i, 'GPT-').replace(/-codex$/i, ' Codex') };
+  if (low.includes('gemini')) {
+    const cleanG = stripped.replace(/^gemini-/i, 'Gemini ').replace(/-(n|tiered)$/i, '').replace(/-/g, ' ');
+    return { family: 'gemini', ver: 0, name: cleanG.split(' ').map(w => /^[a-z]/.test(w) ? cap(w) : w).join(' ') };
+  }
+  if (low.includes('longcat') || low.includes('deepseek') || low.includes('muse') || low.includes('mimo') || low.includes('glm')) return { family: 'openweight', ver: 0, name: stripped };
+  return { family: 'other', ver: 0, name: stripped };
 }
 // USD per million tokens: [input, output, cache read]. Cache writes are billed at 1.25x input.
 function price(family, v) {
@@ -185,7 +291,11 @@ function price(family, v) {
     case 'opus': return v >= 5.5 ? [4, 20, 0.2] : v >= 4.5 ? [5, 25, 0.5] : [15, 75, 1.5];
     case 'sonnet': return v >= 5.5 ? [2, 10, 0.1] : v >= 5 ? [2, 10, 0.2] : [3, 15, 0.3];
     case 'haiku': return v >= 5.5 ? [0.1, 0.5, 0.01] : v >= 4.5 ? [1, 5, 0.1] : v >= 3.5 ? [0.8, 4, 0.08] : [0.25, 1.25, 0.03];
-    default: return [3, 15, 0.3];
+    case 'openai': return [2, 10, 0.2];
+    case 'gemini': return [0.5, 3, 0.075];
+    case 'openweight': return [0.3, 1.2, 0.05];
+    case 'free': return [0, 0, 0];
+    default: return [1.5, 6, 0.15];
   }
 }
 const modelRows = {};
@@ -199,8 +309,9 @@ for (const [id, m] of Object.entries(A.models)) {
   r.msgs += m.msgs; r.tokens += m.input + m.output + m.cacheRead + m.cacheWrite; r.output += m.output; r.usd += cost;
 }
 const totalMsgs = Object.values(modelRows).reduce((a, r) => a + r.msgs, 0) || 1;
-const models = Object.values(modelRows).sort((a, b) => b.msgs - a.msgs)
-  .map(r => ({ ...r, share: r.msgs / totalMsgs, usd: Math.round(r.usd) }));
+const modelTokenTotal = Object.values(modelRows).reduce((a, r) => a + r.tokens, 0) || 1;
+const models = Object.values(modelRows).sort((a, b) => sources ? b.tokens - a.tokens : b.msgs - a.msgs)
+  .map(r => ({ ...r, share: sources ? r.tokens / modelTokenTotal : r.msgs / totalMsgs, usd: Math.round(r.usd) }));
 
 // ---------- days, streaks, time ----------
 const activeDayKeys = Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs).sort();
@@ -211,7 +322,7 @@ for (const k of activeDayKeys) {
   if (run > longest) { longest = run; longestEnd = k; }
   prev = d;
 }
-const activeMinutes = A.sessions.reduce((a, s) => a + s.activeMin, 0); // Claude-time, parallel sessions add up
+const activeMinutes = A.sessions.reduce((a, s) => a + s.activeMin, 0) + histMinutes; // Claude-time, parallel sessions add up
 let wallMinutes = 0; const wallByDay = {};
 const Y0 = new Date(YEAR, 0, 1).getTime();
 for (let i = 0; i < wall.length; i++) if (wall[i]) { wallMinutes++; const k = dayKey(new Date(Y0 + i * 60000)); wallByDay[k] = (wallByDay[k] || 0) + 1; }
@@ -297,6 +408,7 @@ const ARCHETYPES = [
   { key: 'diplomat', name: 'The Diplomat', score: traits.polite * 0.8, colors: ['#FF8FAB', '#FFE5EC'],
     tagline: 'Manners, even with machines.', desc: 'You said please and thank you more than almost anyone. When the AI takes over, you are on the safe list.' },
 ];
+const personaDesc = (s) => sources ? s.replace(/\bClaude\b/g, 'your agents') : s;
 const persona = ARCHETYPES.reduce((b, a) => (a.score > b.score ? a : b));
 const runnerUp = ARCHETYPES.filter(a => a !== persona).reduce((b, a) => (a.score > b.score ? a : b));
 const meanHour = A.hours.reduce((a, n, h) => a + n * h, 0) / hoursTotal;
@@ -334,20 +446,22 @@ const coverageGap = codeFirstDay ? Math.round((new Date(codeFirstDay) - new Date
 
 const data = {
   version: 1, year: YEAR, name, generatedAt: new Date().toISOString(),
-  coverage: { firstDay, lastDay: activeDayKeys.at(-1) || null, codeFirstDay, partial: coverageGap > 20, fromHistoryDays: extraDays, files: totalFiles, chat: !!chat },
+  ...(sources ? { brand: 'AI Agents', sources } : {}),
+  coverage: { firstDay, lastDay: activeDayKeys.at(-1) || null, codeFirstDay, partial: !!sources || coverageGap > 20, fromHistoryDays: extraDays, files: A.files || totalFiles, chat: !!chat,
+    ...(sources ? { note: 'Partial, estimated coverage. Agent histories can overlap or be missing; usage definitions vary. VPS data is a snapshot.', vpsSnapshot: VPS_HERMES && fs.existsSync(VPS_HERMES) ? fs.statSync(VPS_HERMES).mtime.toISOString() : null } : {}) },
   totals: {
     sessions: sessionsMain.length + (A.extraSessions || 0), prompts: A.prompts || 0, replies: A.assistantTurns || 0,
     activeHours: Math.round(wallMinutes / 60), minutes: Math.round(wallMinutes), claudeHours: Math.round(activeMinutes / 60), activeDays: activeDayKeys.length, longestStreak: longest, streakEnd: longestEnd,
     tokens: tokIn + tokOut + tokCR + tokCW, input: tokIn, output: tokOut, cacheRead: tokCR, cacheWrite: tokCW,
     claudeWords: A.claudeWords || 0, promptWords: A.promptWords || 0, linesWritten: A.linesWritten || 0,
     filesTouched: A.filesTouched || 0, subagents: A.subagentsSpawned || 0, commits: A.gitCommits || 0, pushes: A.gitPushes || 0,
-    webSearches: A.webSearches || 0, webFetches: A.webFetches || 0, toolCalls: toolTotal, projects: projects.length,
+    webSearches: A.webSearches || 0, webFetches: A.webFetches || 0, toolCalls: toolTotal + (A.historicalToolCalls || 0), projects: projects.length,
     versions: Object.keys(A.versions || {}).length, medianSessionMin: medianSession,
     chats: chat?.conversations || 0, codeSessions: sessionsMain.filter(s => s.entry !== 'claude.ai').length,
   },
   chat,
-  value: { usd: Math.round(usd), perActiveDay: Math.round(perDay * 100) / 100, topPct, benchmark: 'Anthropic: about $13 per developer per active day, under $30 for 90% of users' },
-  models: models.slice(0, 6),
+  value: sources ? null : { usd: Math.round(usd), perActiveDay: Math.round(perDay * 100) / 100, topPct, benchmark: 'Anthropic: about $13 per developer per active day, under $30 for 90% of users' },
+  models: models.slice(0, 6).map(m => sources ? { ...m, usd: null } : m),
   projects: projects.slice(0, 5).map(p => ({ name: p.name, hours: Math.round(p.minutes / 6) / 10, sessions: p.sessions, prompts: p.prompts })),
   skills: top(A.skills, 5), slash: top(A.slash, 5), tools: top(A.tools, 8),
   mcp: top(Object.fromEntries(Object.entries(A.mcp || {}).filter(([k]) => !/^[0-9a-f]{8}-[0-9a-f]{4}/i.test(k))), 5), agentTypes: top(A.agentTypes, 5),
@@ -363,7 +477,7 @@ const data = {
   },
   firstPrompt: A.firstPrompt ? { date: dayKey(new Date(A.firstPrompt.ts)), text: A.firstPrompt.text, project: A.firstPrompt.project } : null,
   entrypoints: A.entrypoints || {},
-  personality: { key: persona.key, name: persona.name, tagline: persona.tagline, desc: persona.desc, colors: persona.colors, runnerUp: runnerUp.name,
+  personality: { key: persona.key, name: persona.name, tagline: personaDesc(persona.tagline), desc: personaDesc(persona.desc), colors: persona.colors, runnerUp: runnerUp.name,
     code, legend: code.split('').map(c => ({ letter: c, word: codeLegend[c][0], line: codeLegend[c][1] })),
     traits: [
       { label: 'Builder', value: traits.build }, { label: 'Night owl', value: traits.night },
@@ -388,7 +502,7 @@ const t = data.totals;
 log('');
 log(`Done. ${t.prompts.toLocaleString()} prompts, ${t.activeHours.toLocaleString()} hours, ${t.activeDays} active days, top model ${models[0]?.name || 'n/a'}, personality ${persona.name}.`);
 if (chat) log(`Claude app: ${chat.conversations.toLocaleString()} chats, ${chat.messages.toLocaleString()} messages, ${chat.artifacts} artifacts.`);
-if (data.coverage.partial) log(`Note: your Claude Code history starts ${codeFirstDay}. Claude Code deletes transcripts after 30 days unless cleanupPeriodDays is raised.`);
+if (data.coverage.partial) log(sources ? `Note: ${data.coverage.note}` : `Note: your Claude Code history starts ${codeFirstDay}. Claude Code deletes transcripts after 30 days unless cleanupPeriodDays is raised.`);
 console.log(htmlPath);
 
 if (OPEN) {
