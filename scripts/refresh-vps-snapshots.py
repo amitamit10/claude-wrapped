@@ -20,7 +20,7 @@ remote = r'''import atexit,glob,sqlite3,sys,tempfile,os,shutil
 kind=sys.argv[1]
 hermes_home=os.path.expanduser(sys.argv[2]); opencode_db=os.path.expanduser(sys.argv[3])
 paths=[os.path.join(hermes_home,'state.db')]+sorted(glob.glob(os.path.join(hermes_home,'profiles/*/state.db'))) if kind=='hermes' else [opencode_db]
-tables={'sessions':'id,source,parent_session_id,model,started_at,ended_at,message_count,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cwd', 'session_model_usage':'session_id,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,api_call_count,first_seen', 'messages':'session_id,role,content,tool_calls,tool_name,timestamp'} if kind=='hermes' else {'session_v2':'*','session_message':'*','message':'*'}
+tables={'sessions':'id,source,parent_session_id,model,started_at,ended_at,message_count,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,cwd', 'session_model_usage':'session_id,model,input_tokens,output_tokens,cache_read_tokens,cache_write_tokens,reasoning_tokens,api_call_count,first_seen', 'messages':'session_id,role,content,tool_calls,tool_name,timestamp'} if kind=='hermes' else {'session_v2':'*','session':'*','session_message':'*','message':'*','part':'*'}
 tmp=tempfile.NamedTemporaryFile(prefix='wrapped-',delete=False); name=tmp.name; tmp.close(); os.chmod(name,0o600)
 atexit.register(lambda: os.path.exists(name) and os.unlink(name))
 dest=sqlite3.connect(name)

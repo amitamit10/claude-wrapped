@@ -172,7 +172,8 @@ if (sc) {
     if (!a.date?.startsWith(String(YEAR)) || transcriptDays.has(a.date)) continue;
     const dd = (A.days[a.date] ||= { prompts: 0, msgs: 0, minutes: 0, tokens: 0, sessions: 0, history: true });
     if (!dd.sessions && a.sessionCount) { dd.sessions = a.sessionCount; A.extraSessions = (A.extraSessions || 0) + a.sessionCount; }
-    if (!dd.msgs && a.messageCount) {
+    if (ALL_AGENTS && a.messageCount) dd.observedActivity = true;
+    if (!ALL_AGENTS && !dd.msgs && a.messageCount) {
       const m = Math.round(a.messageCount / 2);
       dd.msgs = m;
       histAssistantMsgs += m;
@@ -191,7 +192,7 @@ if (sc) {
 }
 for (const k of Object.keys(A.days)) if (!transcriptDays.has(k)) extraDays++;
 // Claude Code coverage, before chats fill in the rest of the year.
-const codeDayKeys = Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs).sort();
+const codeDayKeys = Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs || A.days[k].observedActivity).sort();
 
 // ---------- extra installed agents + VPS Hermes (optional --all-agents) ----------
 let sources = null;
@@ -314,7 +315,7 @@ const models = Object.values(modelRows).sort((a, b) => sources ? b.tokens - a.to
   .map(r => ({ ...r, share: sources ? r.tokens / modelTokenTotal : r.msgs / totalMsgs, usd: Math.round(r.usd) }));
 
 // ---------- days, streaks, time ----------
-const activeDayKeys = Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs).sort();
+const activeDayKeys = Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs || A.days[k].observedActivity).sort();
 let longest = 0, run = 0, prev = null, longestEnd = null;
 for (const k of activeDayKeys) {
   const d = new Date(k + 'T12:00:00');

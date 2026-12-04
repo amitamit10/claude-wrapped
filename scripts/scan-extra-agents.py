@@ -471,8 +471,7 @@ def parse_one_codex_file(fp: str, year: int):
                 if C.in_year(ts_ms):
                     C.agg["interrupts"] += 1
             elif pt == "token_count":
-                if not touch(ts_ms, "msg"):
-                    continue
+                in_year = touch(ts_ms, "msg")
                 info = p.get("info") or {}
                 tot = info.get("total_token_usage")
                 last = info.get("last_token_usage")
@@ -500,6 +499,8 @@ def parse_one_codex_file(fp: str, year: int):
                     dc = int(last.get("cached_input_tokens") or 0)
                     do = int(last.get("output_tokens") or 0)
                     dcw = int(last.get("cache_write_input_tokens") or 0)
+                if not in_year:
+                    continue
                 uncached = max(0, di - max(0, dc))
                 if uncached or do or dc or dcw:
                     dk = day_key(local_dt(ts_ms))
@@ -659,29 +660,43 @@ def scan_opencode(C: Collector, db_path=None, src_key="opencode", src_name="Open
     except OSError:
         pass
 
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    session_table = "session_v2" if "session_v2" in tables else "session"
     sessions = conn.execute(
-        "SELECT id, parent_id, directory, model, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated FROM session_v2"
+        "SELECT id, parent_id, directory, model, tokens_input, tokens_output, tokens_reasoning, tokens_cache_read, tokens_cache_write, time_created, time_updated FROM " + session_table
     ).fetchall()
 
     msgs_by_sid = {}
-    for sid, mtype, tcreated, data_str in conn.execute(
-        "SELECT session_id, type, time_created, data FROM session_message ORDER BY time_created ASC"
-    ):
-        msgs_by_sid.setdefault(sid, []).append((mtype, tcreated, data_str))
+    if "session_message" in tables:
+        for sid, mtype, tcreated, data_str in conn.execute(
+            "SELECT session_id, type, time_created, data FROM session_message ORDER BY time_created ASC"
+        ):
+            msgs_by_sid.setdefault(sid, []).append((mtype, tcreated, data_str))
 
     # Older OpenCode versions store messages separately. Only add IDs absent
     # from the newer table: the two tables normally contain the same records.
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='message'").fetchone():
-        for sid, tcreated, data_str in conn.execute(
-            "SELECT m.session_id, m.time_created, m.data FROM message m "
-            "WHERE NOT EXISTS (SELECT 1 FROM session_message s WHERE s.id=m.id)"
-        ):
+    if "message" in tables:
+        where = " WHERE NOT EXISTS (SELECT 1 FROM session_message s WHERE s.id=m.id)" if "session_message" in tables else ""
+        legacy = conn.execute("SELECT m.id, m.session_id, m.time_created, m.data FROM message m" + where).fetchall()
+        legacy_ids = {r[0] for r in legacy}
+        parts_by_id = {}
+        if legacy_ids and "part" in tables:
+            for mid, part_str in conn.execute("SELECT message_id, data FROM part"):
+                if mid in legacy_ids:
+                    try:
+                        parts_by_id.setdefault(mid, []).append(json.loads(part_str))
+                    except (ValueError, TypeError):
+                        pass
+        for mid, sid, tcreated, data_str in legacy:
             try:
-                role = json.loads(data_str).get("role")
+                data = json.loads(data_str)
+                role = data.get("role")
             except (ValueError, TypeError, AttributeError):
                 continue
             if role in ("user", "assistant"):
-                msgs_by_sid.setdefault(sid, []).append((role, tcreated, data_str))
+                if not data.get("content") and parts_by_id.get(mid):
+                    data["content"] = parts_by_id[mid]
+                msgs_by_sid.setdefault(sid, []).append((role, tcreated, json.dumps(data)))
     for rows in msgs_by_sid.values():
         rows.sort(key=lambda row: row[1] or 0)
 
@@ -768,7 +783,7 @@ def scan_opencode(C: Collector, db_path=None, src_key="opencode", src_name="Open
                     if bt == "text" and isinstance(b.get("text"), str):
                         C.score_reply(b["text"])
                     elif bt == "tool":
-                        raw_t = b.get("name") or "unknown"
+                        raw_t = b.get("name") or b.get("tool") or "unknown"
                         tname = map_opencode_tool(raw_t)
                         C.inc("tools", tname)
                         if tname == "WebSearch": C.agg["webSearches"] += 1
@@ -793,7 +808,8 @@ def scan_opencode(C: Collector, db_path=None, src_key="opencode", src_name="Open
 
         sess_tot = int(s_in or 0) + int(s_out or 0) + int(s_reas or 0) + int(s_cr or 0) + int(s_cw or 0)
         ts_fb = parse_ts(t_created)
-        if msg_tokens_seen == 0 and sess_tot > 0 and C.in_year(ts_fb):
+        # Session totals cannot be split across years when message usage is absent.
+        if msg_tokens_seen == 0 and sess_tot > 0 and C.in_year(ts_fb) and C.in_year(parse_ts(t_updated)):
             m_fb = "opencode"
             if s_model:
                 try:
@@ -1221,7 +1237,6 @@ def scan_antigravity_dbs(C: Collector):
             continue
         C.agg["files"] += 1
         C.agg["bytes"] += sz
-        seen_cids.add(cid)
 
         cwd = ws_map.get(cid)
         proj = project_name(cwd) or "antigravity"
@@ -1373,6 +1388,7 @@ def scan_antigravity_dbs(C: Collector):
 
         conn.close()
         if start_ms:
+            seen_cids.add(cid)
             C.finalize_session(proj, cwd, start_ms, end_ms, active_ms, s_prompts, s_msgs, s_tokens, "antigravity", text_buf, days_set, src)
 
     return seen_cids
@@ -1453,8 +1469,8 @@ def scan_antigravity_cli(C: Collector, skip_cids: set):
     return seen_convs
 
 
-def scan_antigravity_summaries(C: Collector, skip_cids: set):
-    db_path = os.path.expanduser("~/.gemini/antigravity/conversation_summaries.db")
+def scan_antigravity_summaries(C: Collector, skip_cids: set, db_path=None):
+    db_path = db_path or os.path.expanduser("~/.gemini/antigravity/conversation_summaries.db")
     if not os.path.exists(db_path):
         return
     src = C.src("antigravity", "Antigravity")
@@ -1472,7 +1488,9 @@ def scan_antigravity_summaries(C: Collector, skip_cids: set):
             continue
         ts_u = parse_ts(last_user_t)
         ts_m = parse_ts(last_mod_t)
-        ts_ref = ts_u if C.in_year(ts_u) else (ts_m if C.in_year(ts_m) else None)
+        # A summary proves only that a user input existed at its recorded time;
+        # step_count does not reveal how many replies or minutes were spent.
+        ts_ref = ts_u if C.in_year(ts_u) else None
         if not ts_ref:
             continue
         cwd = None
@@ -1488,20 +1506,13 @@ def scan_antigravity_summaries(C: Collector, skip_cids: set):
         dk = day_key(dt)
         start_ms = ts_u if (C.in_year(ts_u) and (not ts_m or ts_u <= ts_m)) else ts_ref
         end_ms = ts_m if (C.in_year(ts_m) and ts_m >= start_ms) else start_ms
-        active_ms = min(max(60000, end_ms - start_ms), GAP_CAP_MS)
-        C.day(dk)["minutes"] += active_ms / 60000.0
+        active_ms = 0
         C.day(dk)["prompts"] += 1
         C.agg["prompts"] += 1
         src["prompts"] += 1
         C.agg["hours"][dt.hour] += 1
         C.agg["weekdays"][js_weekday(dt)] += 1
-        C.mark_minutes(start_ms, start_ms + active_ms)
-        est_replies = max(1, int(step_count) // 5) if (step_count and step_count > 0) else 0
-        if est_replies:
-            C.agg["assistantTurns"] += est_replies
-            C.day(dk)["msgs"] += est_replies
-            src["replies"] += est_replies
-        C.finalize_session(proj, cwd, start_ms, end_ms, active_ms, 1, est_replies, 0, "antigravity-ide", str(preview or ""), {dk}, src)
+        C.finalize_session(proj, cwd, start_ms, end_ms, active_ms, 1, 0, 0, "antigravity-ide", str(preview or ""), {dk}, src)
     conn.close()
 
 
